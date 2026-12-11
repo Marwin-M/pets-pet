@@ -8,13 +8,13 @@ A local companion tool that adds a quota widget next to the Codex Desktop pet. T
 
 This is an independent, unofficial tool. It is not affiliated with OpenAI.
 
-**[Download for macOS](https://github.com/Marwin-M/pets-pet/releases/download/v1.7.2/PetsPet-1.7.2.zip)** · **[Download Windows x64 preview](https://github.com/Marwin-M/pets-pet/releases/download/v1.6.0/PetsPet-Windows-1.6.0-x64.zip)** · [Report an issue](https://github.com/Marwin-M/pets-pet/issues)
+**[Download for macOS](https://github.com/Marwin-M/pets-pet/releases/download/v1.7.4/PetsPet-1.7.4.zip)** · **[Download Windows x64 preview](https://github.com/Marwin-M/pets-pet/releases/download/v1.6.0/PetsPet-Windows-1.6.0-x64.zip)** · [Report an issue](https://github.com/Marwin-M/pets-pet/issues)
 
 Requires an Apple Silicon Mac running macOS 13 or later with Codex Desktop installed and signed in. The app is ad-hoc signed and not notarized by Apple; see [Install on macOS](#install-on-macos) for the first-launch steps, and [Requirements](#requirements) for the full list.
 
-The current macOS release is **1.7.2**. The Windows preview stays on **1.6.0**. Release notes are written in Chinese and live in [`Releases/`](Releases/).
+The current macOS release is **1.7.4 (build 32)**. The Windows preview stays on **1.6.0**. Release notes are written in Chinese and live in [`Releases/`](Releases/).
 
-**1.7.2 (build 29)** adds update checks and issue feedback. It retries failed checks after 15 minutes, detects same-version build revisions through the release manifest, and defers notices until the app can present them. The installer, matching source archive and checksums are available on [GitHub Releases](https://github.com/Marwin-M/pets-pet/releases/tag/v1.7.2). See the [1.7.2 notes](Releases/1.7.2.md).
+**1.7.4** plays the startup animation over the Codex window while its content loads. It also includes compatibility fixes for project sizes and local conversation usage in the sidebar. The installer, matching source archive, and checksums are available on [GitHub Releases](https://github.com/Marwin-M/pets-pet/releases/tag/v1.7.4). See the [1.7.4 notes](Releases/1.7.4.md).
 
 | Light | Dark |
 | --- | --- |
@@ -30,7 +30,7 @@ Demo values only (5H 66, W 88). They do not reflect a real account.
 - **Update checks and feedback (1.7.2).** Automatic checks run daily after success and retry after 15 minutes on failure. Same-version revisions use the published manifest's build number. Missing metadata reports an unknown result. Feedback only prefills app/build and macOS versions; downloads and installation remain manual.
 - **Conversation usage blocks** in the sidebar. Hover to see input, cached input, and output.
 - **Project folder size** after each project name, measured the same way as Finder's "Size".
-- **Startup animation.** Pet's Pet can launch Codex with a built-in or custom splash (HTML, MOV, MP4, or PNG), with separate light and dark variants.
+- **Startup animation.** The splash appears over the Codex window as soon as it opens. If Codex is still loading when playback ends, the last frame stays visible until Codex is ready or the startup wait expires. Pet's Pet supports separate light and dark variants and custom HTML, MOV, MP4, or PNG files.
 - Missing or failed data is shown as unknown, never as zero.
 
 ## Requirements
@@ -43,7 +43,7 @@ Demo values only (5H 66, W 88). They do not reflect a real account.
 
 ## Install on macOS
 
-1. Download `PetsPet-1.7.2.zip` from the [1.7.2 release page](https://github.com/Marwin-M/pets-pet/releases/tag/v1.7.2).
+1. Download `PetsPet-1.7.4.zip` from the [1.7.4 release page](https://github.com/Marwin-M/pets-pet/releases/tag/v1.7.4).
 2. Unzip it and move `PetsPet.app` to Applications. Quit any older version before upgrading.
 3. The app is ad-hoc signed and **not notarized by Apple**. If macOS says it cannot verify the developer, first check the download source and checksum, then follow [Apple's instructions](https://support.apple.com/en-us/102445) to open it from **System Settings → Privacy & Security**. You do not need to disable any system protection.
 4. On first launch, allow **PetsPet** in **System Settings → Privacy & Security → Accessibility**. After an upgrade, if the switch is on but the app still says it is not authorized, remove the old entry and add the app again.
@@ -51,7 +51,7 @@ Demo values only (5H 66, W 88). They do not reflect a real account.
 
 The app has no Dock icon and does not start at login. Quit it from the menu bar.
 
-To verify the download, run `shasum -a 256 PetsPet-1.7.2.zip` and compare the result with `SHA256SUMS.txt` on the same release page.
+To verify the download, run `shasum -a 256 PetsPet-1.7.4.zip` and compare the result with `SHA256SUMS.txt` on the same release page.
 
 ## Install the Windows preview
 
@@ -71,7 +71,7 @@ Do not forward this port to an external network. This feature depends on Codex's
 - Token usage is read from local Codex statistics only. Message content is never extracted or stored. Conversations without local records (for example, cloud tasks) show as unknown.
 - Diagnostics are kept in `~/Library/Application Support/PetsPet/`, size-limited, and contain no chat text, account identifiers, or access tokens. The app cannot upload them.
 - Pet's Pet does not modify Codex's installation or its default launch behavior.
-- The only outbound network request is the update check: once a day after a successful check, plus any manual check. It requests `https://api.github.com/repos/Marwin-M/pets-pet/releases/latest` with the app version as its User-Agent, and sends no account, device, or usage data. Quota, token, and folder-size readings all happen locally.
+- Outbound network access is limited to update checks. Pet's Pet requests the latest GitHub release and reads its `manifest.json` when it needs to compare builds of the same version. The app checks daily after a successful check, and on request from the menu. The User-Agent identifies the app and its version. Quota, token, and folder-size readings stay local.
 
 ## Known limitations
 
