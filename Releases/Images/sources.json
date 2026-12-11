@@ -320,5 +320,21 @@
     "kind": "Tools/Preview.swift --menu; native layout illustration",
     "generatedAt": "2026-10-31",
     "sha256": "47c46c5b4bd08a60d1ffe3255b17048bda1717507fd1687083ef4011032d182c"
+  },
+  {
+    "version": "1.7.6",
+    "file": "1.7.6/sidebar-light.png",
+    "source": "Previews/position.html using Previews/Assets/position-current.png",
+    "kind": "Chromium capture of sidebar review layout; 66/88 demo",
+    "generatedAt": "2026-12-11",
+    "sha256": "dd00ac9597339345ff62c421c5a7325591dfa487787472bec1e6f3ddbd5dae65"
+  },
+  {
+    "version": "1.7.6",
+    "file": "1.7.6/sidebar-dark.png",
+    "source": "Previews/position.html using Previews/Assets/position-current-dark.png",
+    "kind": "Chromium capture of sidebar review layout; 66/88 demo",
+    "generatedAt": "2026-12-11",
+    "sha256": "11ffa9325f64a24f669b05c589a6522ae4de40a0dbeb94f967bb3a7db0a93285"
   }
 ]

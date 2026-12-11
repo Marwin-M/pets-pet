@@ -14,18 +14,18 @@
 
 演示数值固定为 5H 剩余 66、W 剩余 88，不代表真实账号额度。
 
-**[下载 macOS 版](https://github.com/Marwin-M/pets-pet/releases/download/v1.7.4/PetsPet-1.7.4.zip)** · **[下载 Windows x64 预览版](https://github.com/Marwin-M/pets-pet/releases/download/v1.6.0/PetsPet-Windows-1.6.0-x64.zip)** · [1.7.4 更新说明](Releases/1.7.4.md) · [反馈问题](https://github.com/Marwin-M/pets-pet/issues)
+**[下载 macOS 版](https://github.com/Marwin-M/pets-pet/releases/download/v1.7.6/PetsPet-1.7.6.zip)** · **[下载 Windows x64 预览版](https://github.com/Marwin-M/pets-pet/releases/download/v1.6.0/PetsPet-Windows-1.6.0-x64.zip)** · [1.7.6 更新说明](Releases/1.7.6.md) · [反馈问题](https://github.com/Marwin-M/pets-pet/issues)
 
 需要 Apple Silicon Mac 与 macOS 13 或更高版本，并已安装、登录 Codex Desktop。应用使用本地临时签名、尚未经 Apple 公证，首次打开的处理方式见 [macOS 下载与安装](#macos-下载与安装)；完整条件见 [系统要求](#系统要求)。
 
-macOS 当前公开版本 **1.7.4（构建 32）**，Windows 预览版 **1.6.0**。
+macOS 当前公开版本 **1.7.6（构建 34）**，Windows 预览版 **1.6.0**。
 
-**最新更新 · 1.7.4**　开屏动画覆盖 Codex 主窗口的加载过程，并包含新版客户端侧栏的项目大小与本地对话用量兼容性修复。详见 [1.7.4 更新说明](Releases/1.7.4.md)。
+**最新更新 · 1.7.6**　恢复新版 Codex 的侧栏底部额度卡和简体中文界面的宠物跟随。详见 [1.7.6 更新说明](Releases/1.7.6.md)。
 
 ## macOS 功能
 
 - 宠物旁可选择 **5H＋W 剩余额度**或**重置倒计时＋W 剩余额度**，默认根据官方返回的周期自动适配；手动选择会保存，菜单栏显示具体重置时间。倒计时越接近重置越满，Pro 中央显示淡淡的套餐底纹。
-- 默认跟随宠物，单击宠物可收起或展开；可在「显示设置 → 显示位置」切换为侧栏底部半透明悬浮，底边与左侧头像对齐，列表最后一条聊天可继续上滑至组件上方。两种位置均支持浅色、深色和系统外观。
+- 默认跟随宠物，单击宠物可收起或展开。可在「显示设置 → 显示位置」切换为侧栏底部半透明悬浮。新版 Codex 的额度卡位于底部按钮上方，旧版按侧栏头像对齐。最后一条对话可滚动到额度卡上方。两种位置均支持浅色、深色和系统外观。
 - 菜单栏提供今日 Token；显示、侧栏连接、启动设置、工具与诊断归入四个子菜单。缺失数据不以 0 代替。
 - 侧栏用黑白灰色块表示对话累计 Token 用量，悬浮查看输入、缓存命中和输出明细。
 - 项目名称后显示本地目录内容大小，按 Finder「大小」口径统计。
@@ -44,9 +44,9 @@ macOS 当前公开版本 **1.7.4（构建 32）**，Windows 预览版 **1.6.0**�
 
 | 侧栏底部 · 浅色 | 侧栏底部 · 深色 |
 | --- | --- |
-| <img src="Previews/Assets/position-layout.png" width="348" alt="侧栏底部浅色悬浮模式示意，组件与左侧头像底边对齐，额度 66 和 88"> | <img src="Previews/Assets/position-layout-dark.png" width="348" alt="侧栏底部深色悬浮模式示意，组件与左侧头像底边对齐，额度 66 和 88"> |
+| <img src="Releases/Images/1.7.6/sidebar-light.png" width="348" alt="新版侧栏浅色示意，额度卡位于底部操作区上方，5H 剩余 66，W 剩余 88"> | <img src="Releases/Images/1.7.6/sidebar-dark.png" width="348" alt="新版侧栏深色示意，额度卡位于底部操作区上方，5H 剩余 66，W 剩余 88"> |
 
-以上为复用原生组件绘制的布局示意，不是实机截图。固定组件半透明悬浮，列表底部保留滚动留白；默认仍跟随宠物，位置选择会保存。
+以上为使用原生组件评审图片的布局示意。固定组件半透明悬浮，列表底部留有滚动空间。默认跟随宠物，位置选择会保存。
 
 <img src="Previews/Assets/menu.png" width="340" alt="1.5.0 菜单布局示意：今日 Token 位于重置卡前，设置、连接、诊断归入子菜单">
 
@@ -62,7 +62,7 @@ macOS 当前公开版本 **1.7.4（构建 32）**，Windows 预览版 **1.6.0**�
 
 ## macOS 下载与安装
 
-1. 打开 [1.7.4 下载页](https://github.com/Marwin-M/pets-pet/releases/tag/v1.7.4)，在 **Assets** 下载 `PetsPet-1.7.4.zip`。仅使用应用时，不需要下载 Source code 或 `-source.zip`。
+1. 打开 [1.7.6 下载页](https://github.com/Marwin-M/pets-pet/releases/tag/v1.7.6)，在 **Assets** 下载 `PetsPet-1.7.6.zip`。仅使用应用时，不需要下载 Source code 或 `-source.zip`。
 2. 解压，将 `PetsPet.app` 放到「应用程序」文件夹。先确定安装位置，再授权和打开；升级前请先自行退出旧版。
 3. 当前包使用本地临时签名，**尚未经过 Apple 公证**。若系统提示无法验证开发者，请先确认下载来源及校验值，再按 [Apple 官方说明](https://support.apple.com/zh-cn/102445)，在「系统设置 → 隐私与安全性」中确认是否仍要打开。不需要关闭系统安全保护。
 4. 首次运行时打开辅助功能设置，在「隐私与安全性 → 辅助功能」中允许 **PetsPet**。升级后如果开关已开但应用仍提示未授权，请移除旧条目并重新添加当前安装位置的应用。
@@ -73,7 +73,7 @@ macOS 当前公开版本 **1.7.4（构建 32）**，Windows 预览版 **1.6.0**�
 下载页同时提供 `SHA256SUMS.txt`。需要检查下载完整性时，在下载目录运行：
 
 ```sh
-shasum -a 256 PetsPet-1.7.4.zip
+shasum -a 256 PetsPet-1.7.6.zip
 ```
 
 将输出与同一下载页的校验文件中该文件一行比较。校验值用于核对文件完整性，不代表 Apple 公证或全部兼容性验收。
@@ -106,7 +106,7 @@ shasum -a 256 PetsPet-1.7.4.zip
 
 ## 已知限制与验证范围
 
-- macOS 发布包为 1.7.4、内部构建 32，使用本地临时签名，尚未做 Apple 公证。
+- macOS 发布包为 1.7.6、内部构建 34，使用本地临时签名，尚未做 Apple 公证。
 - 本机已完成构建、签名及包校验，并运行核心规则、侧栏读取与连接生命周期检查；测试中的固定样本不进入正式数据读取。
 - 其他人的 Mac、其他 macOS／Codex 版本尚未验收。多屏、透明窗口遮挡、快速拖动、睡眠恢复及真实侧栏连接仍需实机验证；自动化检查不代表这些场景均已通过。
 - 跟随模式依赖辅助功能树，权限不足或宠物不可见时隐藏；固定模式依赖侧栏连接和页面定位，未连接、侧栏收起或无法确认位置时隐藏。

@@ -8,13 +8,13 @@ A local companion tool that adds a quota widget next to the Codex Desktop pet. T
 
 This is an independent, unofficial tool. It is not affiliated with OpenAI.
 
-**[Download for macOS](https://github.com/Marwin-M/pets-pet/releases/download/v1.7.4/PetsPet-1.7.4.zip)** · **[Download Windows x64 preview](https://github.com/Marwin-M/pets-pet/releases/download/v1.6.0/PetsPet-Windows-1.6.0-x64.zip)** · [Report an issue](https://github.com/Marwin-M/pets-pet/issues)
+**[Download for macOS](https://github.com/Marwin-M/pets-pet/releases/download/v1.7.6/PetsPet-1.7.6.zip)** · **[Download Windows x64 preview](https://github.com/Marwin-M/pets-pet/releases/download/v1.6.0/PetsPet-Windows-1.6.0-x64.zip)** · [Report an issue](https://github.com/Marwin-M/pets-pet/issues)
 
 Requires an Apple Silicon Mac running macOS 13 or later with Codex Desktop installed and signed in. The app is ad-hoc signed and not notarized by Apple; see [Install on macOS](#install-on-macos) for the first-launch steps, and [Requirements](#requirements) for the full list.
 
-The current macOS release is **1.7.4 (build 32)**. The Windows preview stays on **1.6.0**. Release notes are written in Chinese and live in [`Releases/`](Releases/).
+The current macOS release is **1.7.6 (build 34)**. The Windows preview is **1.6.0**. Release notes are written in Chinese and live in [`Releases/`](Releases/).
 
-**1.7.4** plays the startup animation over the Codex window while its content loads. It also includes compatibility fixes for project sizes and local conversation usage in the sidebar. The installer, matching source archive, and checksums are available on [GitHub Releases](https://github.com/Marwin-M/pets-pet/releases/tag/v1.7.4). See the [1.7.4 notes](Releases/1.7.4.md).
+**1.7.6** restores the sidebar quota widget in the updated Codex layout and fixes pet following in the Simplified Chinese interface. The installer, matching source archive, and checksums are available on [GitHub Releases](https://github.com/Marwin-M/pets-pet/releases/tag/v1.7.6). See the [1.7.6 notes](Releases/1.7.6.md).
 
 | Light | Dark |
 | --- | --- |
@@ -43,7 +43,7 @@ Demo values only (5H 66, W 88). They do not reflect a real account.
 
 ## Install on macOS
 
-1. Download `PetsPet-1.7.4.zip` from the [1.7.4 release page](https://github.com/Marwin-M/pets-pet/releases/tag/v1.7.4).
+1. Download `PetsPet-1.7.6.zip` from the [1.7.6 release page](https://github.com/Marwin-M/pets-pet/releases/tag/v1.7.6).
 2. Unzip it and move `PetsPet.app` to Applications. Quit any older version before upgrading.
 3. The app is ad-hoc signed and **not notarized by Apple**. If macOS says it cannot verify the developer, first check the download source and checksum, then follow [Apple's instructions](https://support.apple.com/en-us/102445) to open it from **System Settings → Privacy & Security**. You do not need to disable any system protection.
 4. On first launch, allow **PetsPet** in **System Settings → Privacy & Security → Accessibility**. After an upgrade, if the switch is on but the app still says it is not authorized, remove the old entry and add the app again.
@@ -51,7 +51,7 @@ Demo values only (5H 66, W 88). They do not reflect a real account.
 
 The app has no Dock icon and does not start at login. Quit it from the menu bar.
 
-To verify the download, run `shasum -a 256 PetsPet-1.7.4.zip` and compare the result with `SHA256SUMS.txt` on the same release page.
+To verify the download, run `shasum -a 256 PetsPet-1.7.6.zip` and compare the result with `SHA256SUMS.txt` on the same release page.
 
 ## Install the Windows preview
 
@@ -60,6 +60,10 @@ To verify the download, run `shasum -a 256 PetsPet-1.7.4.zip` and compare the re
 3. The package is unsigned. Check the source and checksum before running it.
 
 ## Sidebar connection (macOS)
+
+| Sidebar placement · Light | Sidebar placement · Dark |
+| --- | --- |
+| <img src="Releases/Images/1.7.6/sidebar-light.png" width="348" alt="Light sidebar mockup with quota above the footer controls, 5H remaining 66 and W remaining 88"> | <img src="Releases/Images/1.7.6/sidebar-dark.png" width="348" alt="Dark sidebar mockup with quota above the footer controls, 5H remaining 66 and W remaining 88"> |
 
 The pinned widget, conversation usage, and folder sizes need a local connection to the Codex window. If the status says "not connected", save your work in Codex, then choose **Enable sidebar connection…** from the menu and confirm. Pet's Pet asks Codex to quit normally and reopens it with a local-only debugging port (`127.0.0.1:39222`). If you cancel, Codex refuses to quit, or it times out, Codex is never force-quit.
 
