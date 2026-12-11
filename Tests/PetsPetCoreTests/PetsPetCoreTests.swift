@@ -28,12 +28,16 @@ final class PetIdentityTests {
         expectTrue(PetIdentity.matches(role: "AXImage", identifier: "", labels: ["Codey pet"]))
         expectTrue(PetIdentity.matches(role: "AXGroup", identifier: "", labels: ["猫猫 虚拟宠物"]))
         expectTrue(PetIdentity.matches(role: "AXImage", identifier: "avatar-mascot-button", labels: []))
+        expectTrue(PetIdentity.matches(role: "AXImage", identifier: "", labels: ["猫猫 智能伙伴"]))
+        expectTrue(PetIdentity.matches(role: "AXGroup", identifier: "", labels: ["", "猫猫 智能伙伴 "]))
     }
     func testOrdinaryWindowAndSettingsPreviewAreNotPets() {
         expectFalse(PetIdentity.matches(role: "AXWindow", identifier: "", labels: ["Codey pet"]))
         expectFalse(PetIdentity.matches(role: "AXImage", identifier: "", labels: ["Preview of Codey"]))
         expectFalse(PetIdentity.matches(role: "AXButton", identifier: "", labels: ["Show pet"]))
         expectFalse(PetIdentity.matches(role: "AXGroup", identifier: "", labels: ["cat pet preview"]))
+        expectFalse(PetIdentity.matches(role: "AXButton", identifier: "", labels: ["猫猫 智能伙伴"]))
+        expectFalse(PetIdentity.matches(role: "AXImage", identifier: "", labels: ["猫猫 伙伴", "猫猫 智能伙伴预览"]))
     }
 }
 

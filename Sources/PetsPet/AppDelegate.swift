@@ -544,8 +544,10 @@ import PetsPetSidebar
         overlay.hide()
         sidebar.setQuotaEnabled(choice == .sidebarBottom && componentEnabled && !startup.isStarting)
         state.rect = nil; state.occupiedRect = nil
-        if choice == .followPet && !suspended { petClicks.start(); monitor.start(); monitor.refresh() }
-        else { petClicks.stop(); monitor.stop() }
+        if choice == .followPet && !suspended {
+            petClicks.start(); monitor.start(); monitor.refresh()
+            if componentEnabled && !startup.isStarting && !AXIsProcessTrusted() { showSetup() }
+        } else { petClicks.stop(); monitor.stop() }
         store?.record(["event": "componentPosition", "position": choice.rawValue], event: true)
         updateStatusHint()
     }
@@ -680,7 +682,7 @@ import PetsPetSidebar
             heading.font = .systemFont(ofSize: 21, weight: .semibold)
             let explanation = NSTextField(wrappingLabelWithString: "请在系统设置中允许 Pet's Pet 使用辅助功能，以读取宠物的位置和显示状态。组件不抢焦点，鼠标可以直接穿透。\n\n授权后，请在 Codex 中显示宠物。额度通过 Codex 自带的官方服务读取；不会发起模型任务。")
             explanation.font = .systemFont(ofSize: 13)
-            let status = NSTextField(labelWithString: state.phase)
+            let status = NSTextField(labelWithString: "")
             status.font = .systemFont(ofSize: 12, weight: .medium)
             setupStatus = status
             let button = NSButton(title: "打开辅助功能设置", target: self, action: #selector(openAccessibility))
@@ -695,6 +697,7 @@ import PetsPetSidebar
             window.center()
             setupWindow = window
         }
+        setupStatus?.stringValue = AXIsProcessTrusted() ? state.phase : PetState.permission.phase
         NSApp.activate(ignoringOtherApps: true)
         setupWindow?.makeKeyAndOrderFront(nil)
     }

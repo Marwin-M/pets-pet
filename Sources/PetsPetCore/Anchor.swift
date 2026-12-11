@@ -8,7 +8,8 @@ public enum PetIdentity {
         if identifier == "avatar-mascot-button" { return true }
         return labels.contains { label in
             let value = label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            return value.count < 150 && (value.hasSuffix(" pet") || value.hasSuffix(" 虚拟宠物") || value.hasSuffix(" 虛擬寵物"))
+            return value.count < 150 && (value.hasSuffix(" pet") || value.hasSuffix(" 虚拟宠物") ||
+                value.hasSuffix(" 虛擬寵物") || value.hasSuffix(" 智能伙伴"))
         }
     }
 }

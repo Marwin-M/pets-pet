@@ -1,7 +1,7 @@
 // Pet's Pet sidebar renderer. Local records are supplied by the native controller.
 (function setupPetsPetSidebar(settings) {
   const key = '__petsPetSidebar';
-  const version = 10;
+  const version = 11;
   const previous = window[key];
   if (previous?.version === version) {
     previous.configure(settings);
@@ -11,6 +11,9 @@
 
   const threadSelector = '[data-app-action-sidebar-thread-row][data-app-action-sidebar-thread-id]';
   const projectSelector = '[data-app-action-sidebar-project-row][data-app-action-sidebar-project-id]';
+  const sidebarRootSelector = '[data-sidebar-navigation-root]';
+  const sidebarScrollSelector = '[data-app-action-sidebar-scroll]';
+  const railSelector = '[data-app-navigation-rail]';
   const threadMark = 'data-petspet-thread-tokens';
   const projectMark = 'data-petspet-project-size';
   const owned = 'data-petspet-sidebar-owned';
@@ -98,30 +101,43 @@
     // Anchor to the sidebar, without creating a separate footer or reducing
     // the list viewport. A transparent spacer in the scrolling content lets
     // the last chat scroll above the floating component.
-    const roots = [...document.querySelectorAll('[data-sidebar-navigation-root]')].filter(root =>
-      root.getClientRects().length && !root.closest('[hidden], [inert], [aria-hidden="true"], [data-sidebar-collapsed]'));
+    const roots = [...document.querySelectorAll(sidebarRootSelector)].filter(root =>
+      root.getClientRects().length && getComputedStyle(root).visibility === 'visible' &&
+      !root.closest('[hidden], [inert], [aria-hidden="true"], [data-sidebar-collapsed]'));
     const root = roots.length === 1 ? roots[0] : null;
-    const scrolls = root ? [...root.querySelectorAll('[data-app-action-sidebar-scroll], .overflow-y-auto')]
-      .filter(element => element.getClientRects().length && element.getBoundingClientRect().width >= 160 &&
-        element.getBoundingClientRect().height >= 80 && ['auto', 'scroll'].includes(getComputedStyle(element).overflowY)) : [];
-    const avatars = root ? [...root.parentElement.querySelectorAll('[data-app-navigation-rail] .sidebar-item button .rounded-full')]
+    const candidates = root ? [...root.querySelectorAll(`${sidebarScrollSelector}, .overflow-y-auto`)]
+      .filter(element => element.closest(sidebarRootSelector) === root && element.getClientRects().length &&
+        !element.closest('[hidden], [inert], [aria-hidden="true"]') && getComputedStyle(element).visibility === 'visible' &&
+        element.getBoundingClientRect().width >= 160 && element.getBoundingClientRect().height >= 80 &&
+        ['auto', 'scroll'].includes(getComputedStyle(element).overflowY)) : [];
+    const rails = root ? [...root.parentElement.querySelectorAll(railSelector)].filter(rail => rail.getClientRects().length &&
+      !rail.closest('[hidden], [inert], [aria-hidden="true"]') && getComputedStyle(rail).visibility === 'visible') : [];
+    const avatars = rails.flatMap(rail => [...rail.querySelectorAll('.sidebar-item button .rounded-full')])
       .filter(element => element.getClientRects().length && !element.closest('[hidden], [inert]') && getComputedStyle(element).visibility !== 'hidden' &&
-        element.getBoundingClientRect().width >= 16 && element.getBoundingClientRect().width <= 48) : [];
+        element.getBoundingClientRect().width >= 16 && element.getBoundingClientRect().width <= 48);
     // Avatar initials deliberately have aria-hidden=true; they are still the
     // visible circle. The button supplies the accessible name.
     const avatar = avatars.length === 1 ? avatars[0] : null;
-    if (!avatar || !scrolls.length || root.getBoundingClientRect().width < 160) {
+    // Newer sidebars place their controls below the marked conversation scroller.
+    const mainScrolls = candidates.filter(element => element.matches(sidebarScrollSelector));
+    const mainScroll = !rails.length && mainScrolls.length === 1 ? mainScrolls[0] : null;
+    const anchor = avatar ?? mainScroll;
+    if (!anchor || !candidates.length || root.getBoundingClientRect().width < 160) {
       quotaSlot.remove(); clearQuotaSpacing(); observeQuota(root ? [root] : []); return;
     }
-    observeQuota([root, avatar, ...scrolls]);
+    const scrolls = mainScroll ? [mainScroll] : candidates;
+    observeQuota([root, anchor, ...scrolls]);
     // The native 144×80 image contains 8 pt transparent padding around its
-    // 128×64 body. Align the body's bottom, rather than the PNG's outer edge.
-    const bottom = quotaBottomOffset(root.getBoundingClientRect().bottom, avatar.getBoundingClientRect().bottom);
-    if (bottom === null) { quotaSlot.remove(); clearQuotaSpacing(); return; }
+    // 128×64 body. Align that body to the avatar in older layouts and leave
+    // its padding above the new sidebar's controls.
+    const rootBottom = root.getBoundingClientRect().bottom;
+    const anchorBottom = anchor.getBoundingClientRect().bottom;
+    const bottom = avatar ? quotaBottomOffset(rootBottom, anchorBottom) : rootBottom - anchorBottom;
+    if (bottom === null || bottom < 0) { quotaSlot.remove(); clearQuotaSpacing(); return; }
     const offset = `${bottom}px`;
     if (quotaSlot.style.bottom !== offset) quotaSlot.style.bottom = offset;
     for (const [scroll, spacer] of quotaSpacers) if (!scrolls.includes(scroll)) { spacer.remove(); quotaSpacers.delete(scroll); }
-    const imageTop = root.getBoundingClientRect().bottom - bottom - 80;
+    const imageTop = rootBottom - bottom - 80;
     for (const scroll of scrolls) {
       let spacer = quotaSpacers.get(scroll);
       if (!spacer) { spacer = document.createElement('div'); spacer.setAttribute(owned, 'quota-spacer'); spacer.setAttribute('aria-hidden', 'true'); quotaSpacers.set(scroll, spacer); }
@@ -316,7 +332,8 @@
     attributeFilter: ['data-app-action-sidebar-thread-row', 'data-app-action-sidebar-thread-id',
       'data-app-action-sidebar-thread-host-id', 'data-app-action-sidebar-thread-kind', 'data-thread-title',
       'data-app-action-sidebar-project-row', 'data-app-action-sidebar-project-id', 'data-sidebar-project-kind',
-      'aria-labelledby', 'class', 'data-theme', 'hidden', 'inert', 'aria-hidden', 'data-sidebar-collapsed', 'data-sidebar-navigation-root'] });
+      'aria-labelledby', 'class', 'data-theme', 'hidden', 'inert', 'aria-hidden', 'data-sidebar-collapsed', 'data-sidebar-navigation-root',
+      'data-app-navigation-rail', 'data-app-action-sidebar-scroll'] });
   const events = [
     [document, 'pointerover', pointer, true], [document, 'pointermove', pointer, true],
     [document, 'pointerout', leave, true], [document, 'pointerdown', hideHint, true],
@@ -389,7 +406,7 @@
       }
       const visible = element => element.getClientRects().length && !element.closest('[hidden],[inert],[aria-hidden="true"]') &&
         getComputedStyle(element).visibility !== 'hidden' && getComputedStyle(element).display !== 'none';
-      const navigation = [...document.querySelectorAll('[data-sidebar-navigation-root],[data-app-navigation-rail]')].some(visible);
+      const navigation = [...document.querySelectorAll(`${sidebarRootSelector}, ${railSelector}`)].some(visible);
       const editor = [...document.querySelectorAll('textarea,[contenteditable="true"]')].some(element => visible(element) &&
         !element.disabled && element.getAttribute('aria-disabled') !== 'true' && !element.readOnly);
       const loading = [...document.querySelectorAll('body[aria-busy="true"],main[aria-busy="true"],[role="main"][aria-busy="true"]')].some(visible);
