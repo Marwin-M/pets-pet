@@ -244,6 +244,25 @@ class ReleaseArchivesTests(unittest.TestCase):
         self.assertEqual(binary.read_bytes(), b"previous app")
         self.assertFalse(any(args[0][0] == "ditto" and "-x" not in args[0] for args in command.call_args_list))
 
+    def test_unavailable_process_list_checks_the_executable_before_replacing(self):
+        primary = self.root / "dist/PetsPet.app"
+        binary = primary / "Contents/MacOS/PetsPet"
+        binary.parent.mkdir(parents=True)
+        binary.write_bytes(b"previous app")
+        manifest = {"package": "PetsPet-1.1.0.zip"}
+        for probe, message in [
+            (SimpleNamespace(returncode=0, stdout="12345\n", stderr=""), "Quit Pet's Pet manually"),
+            (SimpleNamespace(returncode=1, stdout="", stderr="permission denied"), "Cannot check running"),
+        ]:
+            with self.subTest(probe=probe), patch.object(release, "APP", primary), \
+                    patch.object(release, "verify_release", return_value=manifest), \
+                    patch.object(release, "run"), \
+                    patch.object(release.subprocess, "run", side_effect=[SimpleNamespace(returncode=2), probe]) as processes:
+                with self.assertRaisesRegex(RuntimeError, message):
+                    release.install_release("1.1.0")
+                self.assertEqual(processes.call_args.args[0][-1], str(binary))
+                self.assertEqual(binary.read_bytes(), b"previous app")
+
 
 if __name__ == "__main__":
     unittest.main()

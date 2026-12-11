@@ -142,7 +142,6 @@ import PetsPetSidebar
     private var startupAnimationEnabled: Bool { UserDefaults.standard.object(forKey: CodexStartupController.animationKey) as? Bool ?? true }
 
     private func configureStartup() {
-        startup.presentationReady = { [weak self] in self?.startupAnimation.readyForLaunch ?? true }
         startup.interfaceReady = { [weak self] in
             if let self, self.sidebar.connected { return self.sidebar.clientReady }
             return await CodexStartupEnvironment.accessibleInterfaceReady()
@@ -153,16 +152,23 @@ import PetsPetSidebar
             self.sidebar.prepareForClientLaunch()
             return self.sidebar.startupArguments
         }
-        startup.onPresent = { [weak self] in
+        startup.onStart = { [weak self] in
             guard let self else { return }
             self.overlay.hide()
             self.sidebar.setQuotaEnabled(false)
             self.startupAnimation.dismissImmediately()
-            if self.startupAnimationEnabled { self.showStartupAnimation(theme: self.startupTheme) }
+        }
+        startup.onPlayAnimation = { [weak self] window, contentState in
+            guard let self, !self.suspended, self.startupAnimationEnabled else { return }
+            let theme = self.startupTheme
+            await self.startupAnimation.play(url: self.startupMedia?.url(for: theme), theme: theme, contentState: contentState) {
+                guard !self.suspended, self.startupAnimationEnabled else { return nil }
+                return CodexStartupEnvironment.activeWindowFrame(for: window)
+            }
         }
         startup.onFinish = { [weak self] success in
             guard let self else { return }
-            self.startupAnimation.finish()
+            if !success { self.startupAnimation.dismissImmediately() }
             self.sidebar.finishClientLaunch(success: success)
             guard !self.suspended else { return }
             self.sidebar.setQuotaEnabled(self.componentPosition == .sidebarBottom && self.componentEnabled)
@@ -172,7 +178,6 @@ import PetsPetSidebar
             }
             self.updateStatusHint()
         }
-        startup.onWindowReady = { [weak self] in self?.startupAnimation.matchCurrentWindow() }
         startup.onError = { [weak self] message in self?.showStartupError(message) }
     }
 
@@ -204,13 +209,13 @@ import PetsPetSidebar
     private var startupTheme: StartupTheme {
         StartupTheme.resolve(model.appearance, systemDark: NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
     }
-    private func showStartupAnimation(theme: StartupTheme, preview: Bool = false) {
-        startupAnimation.show(url: startupMedia?.url(for: theme), preview: preview, theme: theme)
+    private func showStartupPreview(theme: StartupTheme) {
+        startupAnimation.showPreview(url: startupMedia?.url(for: theme), theme: theme)
     }
     @objc private func previewStartupAnimation(_ sender: NSMenuItem) {
         guard !startup.isStarting, !startupAnimation.isPreviewing, mediaImportTask == nil else { return }
         let theme = (sender.representedObject as? String).flatMap(StartupTheme.init(rawValue:)) ?? startupTheme
-        showStartupAnimation(theme: theme, preview: true)
+        showStartupPreview(theme: theme)
     }
     @objc private func endStartupPreview() {
         guard startupAnimation.isPreviewing else { return }
@@ -238,7 +243,7 @@ import PetsPetSidebar
             do {
                 try await startupMedia.importFile(url, for: theme)
                 guard !Task.isCancelled, let self, !self.suspended, !self.startup.isStarting else { return }
-                self.showStartupAnimation(theme: theme, preview: true)
+                self.showStartupPreview(theme: theme)
             } catch {
                 if !Task.isCancelled { self?.showStartupError("未能导入开场素材：\(error.localizedDescription)") }
             }

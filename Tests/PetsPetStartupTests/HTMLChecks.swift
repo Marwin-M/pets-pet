@@ -280,12 +280,14 @@ import SwiftUI
         func waitForFade() async throws {
             try await wait("preview backdrop and artwork finish fading together", 2, { panel() == nil })
         }
+        let visible = NSScreen.main?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1024, height: 768)
+        let targetFrame = CGRect(x: visible.maxX - 12, y: visible.minY + 30, width: 720, height: 520)
         for theme in StartupTheme.allCases {
             // Verify the real nil-custom path finds the matching bundled asset and pins the backdrop's appearance.
-            animation.show(url: nil, preview: true, theme: theme)
+            animation.showPreview(url: nil, theme: theme)
             let themedWindow = panel()!
             keepAtEdge(themedWindow)
-            try await wait("themed default reaches its first frame", 6, { animation.readyForLaunch })
+            try await wait("themed default reaches its first frame", 6, { animation.mediaReady })
             let themedHost = themedWindow.contentView as! NSHostingView<StartupView>
             try check(themedHost.rootView.htmlReady, "\(theme) default removes its loading indicator")
             guard let score = animation.soundtrack else {
@@ -316,9 +318,10 @@ import SwiftUI
         try check(StartupSoundtrack(url: missing) == nil, "a missing score falls back silently without blocking artwork")
         try check(StartupSoundtrack.url(for: source) == nil,
                   "a custom HTML file receives no bundled soundtrack or autoplay permission")
-        animation.show(url: nil, preview: false)
-        keepAtEdge(panel()!)
-        try await wait("startup with soundtrack becomes ready", 6, { animation.readyForLaunch })
+        let defaultPlayback = Task { await animation.play(url: nil) { targetFrame } }
+        try await wait("startup with soundtrack becomes ready", 6, { panel() != nil && animation.mediaReady })
+        try check(panel()?.frame == targetFrame && panel()?.ignoresMouseEvents == true,
+                  "startup overlays the actual target frame and keeps mouse input available to Codex")
         let completedScore = animation.soundtrack!
         try await wait("short score completes naturally", 5, { !completedScore.isPlaying })
         let continuingHost = panel()?.contentView as? NSHostingView<StartupView>
@@ -327,11 +330,12 @@ import SwiftUI
         try await Task.sleep(nanoseconds: 350_000_000)
         try check(!completedScore.isPlaying && panel() != nil,
                   "the short score does not loop or close the continuing startup panel")
-        animation.dismissImmediately()
-        animation.show(url: source, preview: true)
+        try await wait("default startup plays to completion and fades out", 12, { panel() == nil })
+        await defaultPlayback.value
+        animation.showPreview(url: source)
         let preview = panel()!
         keepAtEdge(preview)
-        try await wait("real preview panel loads the supplied HTML", 6, { animation.readyForLaunch })
+        try await wait("real preview panel loads the supplied HTML", 6, { animation.mediaReady })
         try await Task.sleep(nanoseconds: 200_000_000)
         let host = preview.contentView as! NSHostingView<StartupView>
         try check(host.rootView.htmlReady, "ready value invalidates the native SwiftUI loading mask")
@@ -357,21 +361,21 @@ import SwiftUI
         defer { try? FileManager.default.removeItem(at: directory) }
         let quick = directory.appendingPathComponent("quick.html")
         try Data("<html><body><meta name='petspet-duration' content='0.4'><p>Single play</p></body></html>".utf8).write(to: quick)
-        animation.show(url: quick, preview: true)
+        animation.showPreview(url: quick)
         keepAtEdge(panel()!)
         try await wait("custom declared duration ends preview", 3, { !animation.isPreviewing })
         try await waitForFade()
-        animation.show(url: source, preview: true)
+        animation.showPreview(url: source)
         let manual = panel()!
         keepAtEdge(manual)
         (manual.contentView as! NSHostingView<StartupView>).rootView.onEndPreview?()
         try check(!animation.isPreviewing, "manual end works even while HTML is still loading")
         try await waitForFade()
-        try check(!manual.isVisible && animation.readyForLaunch, "manual end disposes renderer and late readiness cannot reopen preview")
+        try check(!manual.isVisible && animation.mediaReady, "manual end disposes renderer and late readiness cannot reopen preview")
 
         let immediate = directory.appendingPathComponent("immediate.html")
         try Data("<html><body><script>dispatchEvent(new CustomEvent('splash:done'))</script></body></html>".utf8).write(to: immediate)
-        animation.show(url: immediate, preview: true)
+        animation.showPreview(url: immediate)
         keepAtEdge(panel()!)
         try await wait("completion before first frame still ends preview after readiness", 3, { !animation.isPreviewing })
         try await waitForFade()
@@ -380,7 +384,7 @@ import SwiftUI
         let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 8, pixelsHigh: 8, bitsPerSample: 8,
                                      samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
         try image.representation(using: .png, properties: [:])!.write(to: png)
-        animation.show(url: png, preview: true)
+        animation.showPreview(url: png)
         let still = panel()!
         keepAtEdge(still)
         try check(animation.isPreviewing && (still.contentView as! NSHostingView<StartupView>).rootView.image != nil,
@@ -390,7 +394,7 @@ import SwiftUI
         try await waitForFade()
 
         let invalid = directory.appendingPathComponent("missing.html")
-        animation.show(url: invalid, preview: true)
+        animation.showPreview(url: invalid)
         let fallback = panel()!
         keepAtEdge(fallback)
         try check((fallback.contentView as! NSHostingView<StartupView>).rootView.fallback,
@@ -399,25 +403,55 @@ import SwiftUI
         try check(!animation.isPreviewing, "failed preview remains manually dismissible")
         try await waitForFade()
 
-        animation.show(url: quick)
+        await animation.play(url: invalid) { targetFrame }
+        await animation.play(url: quick) { nil }
+        try check(panel() == nil, "invalid startup media and missing client geometry do not present an overlay")
+
+        var movingFrame: CGRect?
+        var contentState = CodexStartupContentState.loading
+        let quickPlayback = Task { await animation.play(url: quick, contentState: { contentState }) { movingFrame } }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        try check(panel() == nil, "visible Codex geometry must be active before the window is covered")
+        movingFrame = targetFrame
+        try await wait("startup panel opens on the blank window's frame before content readiness", 2, { panel()?.frame == targetFrame })
         let startup = panel()!
-        keepAtEdge(startup)
-        try await wait("startup HTML reaches its final frame", 3, { (startup.contentView as? NSHostingView<StartupView>)?.rootView.html?.completed == true })
-        try check(startup.isVisible && startup.ignoresMouseEvents && !animation.isPreviewing,
-                  "startup holds its last frame and remains mouse-transparent after HTML completion")
-        try check(backdrops(in: startup.contentView!).count == 1,
-                  "startup keeps the system blur after animation completes, while waiting for the client")
+        movingFrame = targetFrame.insetBy(dx: -20, dy: 10).offsetBy(dx: -1, dy: 14)
+        try await wait("startup overlay follows a window move and resize", 2, { startup.frame == movingFrame })
+        try await wait("startup HTML reaches its final frame", 3, {
+            (startup.contentView as? NSHostingView<StartupView>)?.rootView.html?.completed == true
+        })
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        try check(startup.isVisible && startup.alphaValue == 1,
+                  "the last frame stays fully visible past the fade interval while Codex is still loading")
         let transitionStart = ProcessInfo.processInfo.systemUptime
-        animation.finish()
+        contentState = .ready
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            try check(backdrops(in: startup.contentView!).count == 1 && startup.ignoresMouseEvents,
+                      "startup keeps its backdrop and mouse passthrough during the closing transition")
             try await Task.sleep(nanoseconds: 250_000_000)
             try check(startup.isVisible,
                       "artwork and blur are still fading together after the previous 0.2-second duration")
         }
         try await waitForFade()
+        await quickPlayback.value
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             try check(ProcessInfo.processInfo.systemUptime - transitionStart >= 0.7,
                       "native fade lasts approximately the requested 0.8 seconds")
         }
+
+        var availableFrame: CGRect? = targetFrame
+        let interrupted = Task { await animation.play(url: source) { availableFrame } }
+        try await wait("startup becomes visible before the target goes away", 2, { panel() != nil })
+        availableFrame = nil
+        try await wait("startup removes the overlay when its target is no longer visible", 2, { panel() == nil })
+        await interrupted.value
+
+        contentState = .loading
+        let timedOut = Task { await animation.play(url: source, contentState: { contentState }) { targetFrame } }
+        try await wait("overlay is visible while waiting for Codex to load", 2, { panel() != nil })
+        contentState = .timedOut
+        try await waitForFade()
+        await timedOut.value
+        try check(panel() == nil, "readiness timeout fades the overlay even when playback has not ended")
     }
 }

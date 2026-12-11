@@ -2,12 +2,21 @@ import AppKit
 import ApplicationServices
 import PetsPetCore
 
+struct CodexStartupWindow {
+    let id: CGWindowID
+    let frame: CGRect
+}
+
+enum CodexStartupContentState {
+    case loading, ready, timedOut
+}
+
 /// These seams also let lifecycle checks exercise the real coordinator without opening or quitting Codex.
 @MainActor struct CodexStartupEnvironment {
     var isRunning: () -> Bool
     var applicationURL: () -> URL?
     var open: (URL, [String]) async throws -> Void
-    var hasMainWindow: () -> Bool
+    var mainWindow: () -> CodexStartupWindow?
     var isInterfaceReady: () async -> Bool = { false }
 
     static var live: Self {
@@ -15,13 +24,13 @@ import PetsPetCore
             NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.openai.codex")
                 .flatMap { Bundle(url: $0)?.bundleIdentifier == "com.openai.codex" ? $0 : nil }
         }, open: { url, arguments in
-            // The user may have opened Codex while the splash was being drawn.
+            // The user may have opened Codex while answering the connection prompt.
             guard applications.isEmpty else { return }
             let config = NSWorkspace.OpenConfiguration()
             config.arguments = arguments
             config.activates = true
             _ = try await NSWorkspace.shared.openApplication(at: url, configuration: config)
-        }, hasMainWindow: { mainWindowFrame() != nil }, isInterfaceReady: { await accessibleInterfaceReady() })
+        }, mainWindow: { mainWindow() }, isInterfaceReady: { await accessibleInterfaceReady() })
     }
 
     static func accessibleInterfaceReady() async -> Bool {
@@ -30,20 +39,28 @@ import PetsPetCore
         return await Task.detached(priority: .userInitiated) { CodexAccessibleReadiness.check(pid: pid) }.value
     }
 
-    static func mainWindowFrame() -> CGRect? {
-        let pids = Set(applications.map(\.processIdentifier))
+    static func activeWindowFrame(for target: CodexStartupWindow) -> CGRect? {
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+              let window = mainWindow(activePID: pid), window.id == target.id else { return nil }
+        return window.frame
+    }
+
+    static func mainWindow(activePID: pid_t? = nil) -> CodexStartupWindow? {
+        let pids = Set(applications.map(\.processIdentifier).filter { activePID == nil || $0 == activePID })
         guard !pids.isEmpty, let primary = NSScreen.screens.first else { return nil }
         // Window bounds remain available without screen recording or accessibility permission.
         // The list is front to back. Ignore pet panels, menus, minimized windows and helper processes.
         let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         for window in windows {
             guard let pid = window[kCGWindowOwnerPID as String] as? Int32, pids.contains(pid),
+                  let id = window[kCGWindowNumber as String] as? CGWindowID,
                   window[kCGWindowLayer as String] as? Int == 0,
                   (window[kCGWindowAlpha as String] as? Double ?? 1) > 0,
                   let bounds = window[kCGWindowBounds as String] as? NSDictionary,
                   let rect = CGRect(dictionaryRepresentation: bounds), StartupLayout.valid(rect),
                   rect.width >= 300, rect.height >= 200 else { continue }
-            return CGRect(x: rect.minX, y: primary.frame.maxY - rect.maxY, width: rect.width, height: rect.height)
+            let frame = CGRect(x: rect.minX, y: primary.frame.maxY - rect.maxY, width: rect.width, height: rect.height)
+            return CodexStartupWindow(id: id, frame: frame)
         }
         return nil
     }
@@ -87,29 +104,26 @@ private enum CodexAccessibleReadiness {
 @MainActor final class CodexStartupController {
     static let autoLaunchKey = "automaticallyLaunchCodex"
     static let animationKey = "startupAnimationEnabled"
-    var onPresent: (() -> Void)?
+    private static let clientExitedMessage = "Codex 在启动完成前已退出。请尝试手动打开 Codex，确认它能正常运行。"
+    var onStart: (() -> Void)?
     var onFinish: ((Bool) -> Void)?
     var onError: ((String) -> Void)?
     var onWillLaunch: (() -> [String])?
-    var onWindowReady: (() -> Void)?
-    var presentationReady: () -> Bool = { true }
+    var onPlayAnimation: ((CodexStartupWindow, () -> CodexStartupContentState) async -> Void)?
     var interfaceReady: (() async -> Bool)?
     private(set) var isStarting = false
     var canStart: Bool { !isStarting && !environment.isRunning() }
     private var openingTask: Task<Void, Never>?
     private var waitingTask: Task<Void, Never>?
+    private var playbackTask: Task<Void, Never>?
     private var generation = 0
     private let environment: CodexStartupEnvironment
     private let timeout: TimeInterval
-    private let minimumDisplay: TimeInterval
-    private let presentationDelay: UInt64
     private let pollInterval: UInt64
 
     init(environment: CodexStartupEnvironment? = nil, timeout: TimeInterval = 30,
-         minimumDisplay: TimeInterval = 0.8, presentationDelay: UInt64 = 150_000_000,
          pollInterval: UInt64 = 100_000_000) {
-        self.environment = environment ?? .live; self.timeout = timeout; self.minimumDisplay = minimumDisplay
-        self.presentationDelay = presentationDelay; self.pollInterval = pollInterval
+        self.environment = environment ?? .live; self.timeout = timeout; self.pollInterval = pollInterval
     }
 
     func start(enabled: Bool, animated: Bool, launchPreparation: (() -> [String])? = nil) {
@@ -125,14 +139,10 @@ private enum CodexAccessibleReadiness {
         let arguments = (launchPreparation ?? onWillLaunch)?() ?? []
         guard isStarting, generation == current else { return }
         let started = ProcessInfo.processInfo.systemUptime
-        onPresent?()
+        onStart?()
         openingTask = Task { [weak self] in
             guard let self else { return }
             do {
-                if animated { try await Task.sleep(nanoseconds: self.presentationDelay) }
-                while animated && !self.presentationReady() {
-                    try await Task.sleep(nanoseconds: self.pollInterval)
-                }
                 try Task.checkCancellation()
                 try await self.environment.open(url, arguments)
             } catch {
@@ -142,28 +152,41 @@ private enum CodexAccessibleReadiness {
         }
         waitingTask = Task { [weak self] in
             var observedProcess = false
+            var contentState = CodexStartupContentState.loading
             while !Task.isCancelled {
                 guard let self, self.generation == current, self.isStarting else { return }
-                let elapsed = ProcessInfo.processInfo.systemUptime - started
                 let running = self.environment.isRunning()
+                if observedProcess && !running {
+                    self.finish(error: Self.clientExitedMessage)
+                    return
+                }
                 if running { observedProcess = true }
-                if running && self.environment.hasMainWindow() && (!animated || self.presentationReady() && elapsed >= self.minimumDisplay) {
+                if running, let window = self.environment.mainWindow() {
+                    if animated, self.playbackTask == nil, let play = self.onPlayAnimation {
+                        self.playbackTask = Task { await play(window) { contentState } }
+                    }
                     let ready = await (self.interfaceReady ?? self.environment.isInterfaceReady)()
                     guard !Task.isCancelled, self.generation == current, self.isStarting else { return }
-                    if ready {
-                        self.onWindowReady?()
-                        self.finish(); return
+                    if ready, self.environment.mainWindow() != nil {
+                        contentState = .ready
+                        break
                     }
                 }
-                if observedProcess && !running {
-                    self.finish(error: "Codex 在启动完成前已退出。请尝试手动打开 Codex，确认它能正常运行。")
-                    return
-                }
-                if elapsed >= self.timeout {
-                    self.finish(error: "暂未确认 Codex 主界面加载完成，已结束开场动画。客户端若仍在加载可以继续等待；也可检查辅助功能权限或侧栏连接。稍后组件会按原设置显示。")
-                    return
+                if ProcessInfo.processInfo.systemUptime - started >= self.timeout {
+                    contentState = .timedOut
+                    break
                 }
                 do { try await Task.sleep(nanoseconds: self.pollInterval) } catch { return }
+            }
+            guard let self, !Task.isCancelled, self.generation == current else { return }
+            await self.playbackTask?.value
+            guard !Task.isCancelled, self.generation == current else { return }
+            if observedProcess && !self.environment.isRunning() {
+                self.finish(error: Self.clientExitedMessage)
+            } else if contentState == .timedOut {
+                self.finish(error: "暂未确认 Codex 主界面已加载。若客户端仍在加载，可以继续等待；也可检查辅助功能权限或侧栏连接。")
+            } else {
+                self.finish()
             }
         }
     }
@@ -175,6 +198,7 @@ private enum CodexAccessibleReadiness {
         isStarting = false; generation += 1
         openingTask?.cancel(); openingTask = nil
         waitingTask?.cancel(); waitingTask = nil
+        playbackTask?.cancel(); playbackTask = nil
         onFinish?(error == nil && !cancelled)
         if let error { onError?(error) }
     }

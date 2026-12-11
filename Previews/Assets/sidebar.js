@@ -1,7 +1,7 @@
 // Pet's Pet sidebar renderer. Local records are supplied by the native controller.
 (function setupPetsPetSidebar(settings) {
   const key = '__petsPetSidebar';
-  const version = 8;
+  const version = 10;
   const previous = window[key];
   if (previous?.version === version) {
     previous.configure(settings);
@@ -26,6 +26,7 @@
   let hoverTarget = null;
   let projectDirectoryCache = null;
   let directoryReadAt = 0;
+  let directoryRowIds = '';
   let quota = null;
   const media = window.matchMedia('(prefers-color-scheme: dark)');
   const style = document.createElement('style');
@@ -145,15 +146,17 @@
     if (row.getAttribute('data-app-action-sidebar-thread-host-id') !== 'local' ||
         row.getAttribute('data-app-action-sidebar-thread-kind') !== 'local') return null;
     const raw = row.getAttribute('data-app-action-sidebar-thread-id') || '';
-    return /^local:[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i.test(raw) ? raw.slice(6).toLowerCase() : null;
+    // A row can gain the host-qualified key when the live catalog materializes it.
+    return /^local:(?:local:)?([a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12})$/i
+      .exec(raw)?.[1].toLowerCase() ?? null;
   }
   function projectId(row) {
     const id = row.getAttribute('data-app-action-sidebar-project-id');
     return id && id.length <= 512 ? id : null;
   }
-  function localProject(row) {
+  function projectKind(row) {
     return (row.querySelector('[data-sidebar-project-kind]') || row.closest('[data-sidebar-project-kind]'))
-      ?.getAttribute('data-sidebar-project-kind') === 'local';
+      ?.getAttribute('data-sidebar-project-kind');
   }
   function conciseTokens(value) {
     if (value >= 100000000) return `${Number((value / 100000000).toFixed(2))}亿`;
@@ -189,11 +192,14 @@
     return `${Number(value.toFixed(unit === 0 ? 0 : value < 10 ? 2 : 1))} ${names[unit]}`;
   }
   function projectView(row) {
-    if (!localProject(row)) return { text: '-', state: 'unavailable', hint: '此项目没有本机文件夹可供统计' };
+    const id = projectId(row), kind = projectKind(row);
+    if (kind === 'remote' || (projectDirectoryCache && !projectDirectoryCache.has(id) && kind !== 'local')) {
+      return { text: '-', state: 'unavailable', hint: '此项目没有本机文件夹可供统计' };
+    }
     const source = records.projects;
     if (!source) return { text: '…', state: 'pending', hint: '正在统计文件夹大小' };
     if (!source.ok) return { text: '-', state: 'error', hint: '文件夹大小暂时无法读取' };
-    const item = source.sizes?.[projectId(row)];
+    const item = source.sizes?.[id];
     if (!item || item.state === 'pending') return { text: '…', state: 'pending', hint: '正在统计文件夹大小' };
     if (item.state !== 'ready' || !Number.isSafeInteger(item.bytes) || item.bytes < 0)
       return { text: '-', state: 'unavailable', hint: item.message || '此项目没有可读取的目录' };
@@ -307,8 +313,9 @@
     if (changes.some(change => !(change.target instanceof Element) || !change.target.closest(`[${owned}]`))) queuePaint();
   });
   observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true,
-    attributeFilter: ['data-app-action-sidebar-thread-id', 'data-app-action-sidebar-thread-host-id',
-      'data-app-action-sidebar-thread-kind', 'data-app-action-sidebar-project-id', 'data-sidebar-project-kind',
+    attributeFilter: ['data-app-action-sidebar-thread-row', 'data-app-action-sidebar-thread-id',
+      'data-app-action-sidebar-thread-host-id', 'data-app-action-sidebar-thread-kind', 'data-thread-title',
+      'data-app-action-sidebar-project-row', 'data-app-action-sidebar-project-id', 'data-sidebar-project-kind',
       'aria-labelledby', 'class', 'data-theme', 'hidden', 'inert', 'aria-hidden', 'data-sidebar-collapsed', 'data-sidebar-navigation-root'] });
   const events = [
     [document, 'pointerover', pointer, true], [document, 'pointermove', pointer, true],
@@ -324,22 +331,38 @@
              [...threadElements.values()].some(element => element.dataset.state === 'ready')) queuePaint();
   }, 1000);
 
-  async function directories() {
-    if (projectDirectoryCache && Date.now() - directoryReadAt < 30000) return projectDirectoryCache;
+  async function directories(ids) {
+    const rowIds = [...new Set(ids)].sort().join('\0');
+    if (projectDirectoryCache && directoryRowIds === rowIds && Date.now() - directoryReadAt < 30000) {
+      return projectDirectoryCache;
+    }
     let expiry;
     const bootstrap = await Promise.race([
       Promise.resolve().then(() => window.electronBridge?.getInitialSidebarBootstrap?.()).catch(() => null),
       new Promise(resolve => { expiry = setTimeout(() => resolve(null), 1200); })
     ]).finally(() => clearTimeout(expiry));
     const projects = bootstrap?.globalStateEntries?.find(entry => entry?.key === 'local-projects')?.value;
-    const map = new Map();
-    if (projects && typeof projects === 'object') for (const id of Object.keys(projects)) {
-      const paths = projects[id]?.rootPaths;
-      if (id.length <= 512 && Array.isArray(paths) && paths.length <= 8 &&
-          paths.every(path => typeof path === 'string' && path.startsWith('/') && path.length <= 4096 && !path.includes('\0')))
-        map.set(id, paths);
+    if (!projects || typeof projects !== 'object') return projectDirectoryCache ?? new Map();
+    const map = new Map(), aliases = new Map();
+    function addAlias(id, paths) {
+      aliases.set(id, aliases.has(id) ? null : paths);
     }
-    projectDirectoryCache = map; directoryReadAt = Date.now();
+    for (const [id, project] of Object.entries(projects)) {
+      const paths = project?.rootPaths;
+      if (id.length <= 512 && Array.isArray(paths) && paths.length <= 8 &&
+          paths.every(path => typeof path === 'string' && path.startsWith('/') && path.length <= 4096 && !path.includes('\0'))) {
+        map.set(id, paths);
+        addAlias(`codex:${id}`, paths);
+        // The unified sidebar can render a local folder under its paired ChatGPT project ID.
+        const backingId = project.chatGptBacking?.projectId;
+        if (typeof backingId === 'string' && backingId.startsWith('g-p-') && backingId.length <= 504) {
+          addAlias(backingId, paths);
+          addAlias(`chatgpt:${backingId}`, paths);
+        }
+      }
+    }
+    for (const [id, paths] of aliases) if (paths && !map.has(id)) map.set(id, paths);
+    projectDirectoryCache = map; directoryReadAt = Date.now(); directoryRowIds = rowIds;
     return map;
   }
   const api = {
@@ -355,11 +378,23 @@
         ? [...new Set([...document.querySelectorAll(threadSelector)].map(localThread).filter(Boolean))].slice(0, 2000) : [];
       let projects = [];
       if (enabled.projects) {
-        const map = await directories();
-        projects = [...document.querySelectorAll(projectSelector)].filter(localProject)
-          .map(row => ({ id: projectId(row), roots: map.get(projectId(row)) || [] })).filter(project => project.id).slice(0, 200);
+        const rows = [...document.querySelectorAll(projectSelector)]
+          .map(row => ({ id: projectId(row), kind: projectKind(row) }))
+          .filter(row => row.id && row.kind !== 'remote');
+        if (rows.length) {
+          const map = await directories(rows.map(row => row.id));
+          projects = rows.filter(row => row.kind === 'local' || map.has(row.id))
+            .map(row => ({ id: row.id, roots: map.get(row.id) ?? [] })).slice(0, 200);
+        }
       }
-      return { ids, projects, quotaMounted: quotaSlot.isConnected, threadRows: document.querySelectorAll(threadSelector).length,
+      const visible = element => element.getClientRects().length && !element.closest('[hidden],[inert],[aria-hidden="true"]') &&
+        getComputedStyle(element).visibility !== 'hidden' && getComputedStyle(element).display !== 'none';
+      const navigation = [...document.querySelectorAll('[data-sidebar-navigation-root],[data-app-navigation-rail]')].some(visible);
+      const editor = [...document.querySelectorAll('textarea,[contenteditable="true"]')].some(element => visible(element) &&
+        !element.disabled && element.getAttribute('aria-disabled') !== 'true' && !element.readOnly);
+      const loading = [...document.querySelectorAll('body[aria-busy="true"],main[aria-busy="true"],[role="main"][aria-busy="true"]')].some(visible);
+      const clientReady = document.readyState === 'complete' && navigation && editor && !loading;
+      return { ids, projects, clientReady, quotaMounted: quotaSlot.isConnected, threadRows: document.querySelectorAll(threadSelector).length,
         projectRows: document.querySelectorAll(projectSelector).length };
     },
     update(next) {

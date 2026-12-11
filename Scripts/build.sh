@@ -7,7 +7,9 @@ app="${PETSPET_BUILD_DEST:-$PWD/dist/PetsPet.app}"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary_dir/PetsPet" "$app/Contents/MacOS/PetsPet"
 cp Resources/Info.plist "$app/Contents/Info.plist"
-zsh Scripts/icons.sh
+if [[ "${PETSPET_USE_PREBUILT_ICONS:-0}" != 1 ]]; then
+  zsh Scripts/icons.sh
+fi
 cp Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 cp Resources/MenuBarIcon.png "$app/Contents/Resources/MenuBarIcon.png"
 cp Sources/PetsPetSidebar/Sidebar.js "$app/Contents/Resources/"

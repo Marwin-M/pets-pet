@@ -210,15 +210,21 @@ def install_release(version):
         run(["ditto", "-x", "-k", directory / manifest["package"], stage])
         staged_app = stage / "PetsPet.app"
         run(["codesign", "--verify", "--strict", staged_app])
-        peers = set()
         for app in [APP, ROOT / "dist/Next/PetsPet.app"]:
-            pattern = "^" + re.escape(str(app / "Contents/MacOS/PetsPet")) + "($| )"
+            executable = app / "Contents/MacOS/PetsPet"
+            pattern = "^" + re.escape(str(executable)) + "($| )"
             result = subprocess.run(["pgrep", "-f", pattern], text=True, capture_output=True)
             if result.returncode not in (0, 1):
-                raise RuntimeError("Cannot check running Pet's Pet processes")
-            peers.update(int(value) for value in result.stdout.split())
-        if peers:
-            raise RuntimeError("Quit Pet's Pet manually before installing; the app bundle was not replaced")
+                # Some managed environments block pgrep's process listing. Check
+                # the executable's open mappings before replacing its bundle.
+                if not executable.exists():
+                    continue
+                result = subprocess.run(["/usr/sbin/lsof", "-n", "-P", "-t", "--", str(executable)],
+                                        text=True, capture_output=True)
+                if result.returncode not in (0, 1) or result.stderr:
+                    raise RuntimeError("Cannot check running Pet's Pet processes")
+            if result.stdout.strip():
+                raise RuntimeError("Quit Pet's Pet manually before installing; the app bundle was not replaced")
         # Keep the backup outside the automatically cleaned staging directory:
         # even a failed rollback must never discard the previous working app.
         backup_dir = Path(tempfile.mkdtemp(prefix=".petspet-backup-", dir=APP.parent))

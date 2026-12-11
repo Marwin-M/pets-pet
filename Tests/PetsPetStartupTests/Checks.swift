@@ -14,6 +14,10 @@ private func check(_ value: @autoclosure () -> Bool, _ message: String) throws {
     var running = false
     var ready = false
     var interactive = true
+    var frame = CGRect(x: 120, y: 240, width: 810, height: 620)
+    var playedWindow: CodexStartupWindow?
+    var animationComplete = true
+    var stateWhenPlaybackEnded: CodexStartupContentState?
     var installed = true
     var fail = false
     var opens = 0
@@ -26,14 +30,19 @@ private func check(_ value: @autoclosure () -> Bool, _ message: String) throws {
             self.opens += 1; self.arguments = arguments; self.events.append("open")
             if self.fail { throw NSError(domain: "LaunchFixture", code: 1) }
             self.running = true
-        }, hasMainWindow: { self.ready }, isInterfaceReady: { self.interactive })
+        }, mainWindow: { self.ready ? CodexStartupWindow(id: 42, frame: self.frame) : nil }, isInterfaceReady: { self.interactive })
     }
-    func controller(timeout: TimeInterval = 1, minimumDisplay: TimeInterval = 0) -> CodexStartupController {
-        let controller = CodexStartupController(environment: environment, timeout: timeout,
-                                              minimumDisplay: minimumDisplay, presentationDelay: 10_000_000,
-                                              pollInterval: 5_000_000)
-        controller.onPresent = { self.events.append("present") }
-        controller.onWindowReady = { self.events.append("window") }
+    func controller(timeout: TimeInterval = 1) -> CodexStartupController {
+        let controller = CodexStartupController(environment: environment, timeout: timeout, pollInterval: 5_000_000)
+        controller.onStart = { self.events.append("start") }
+        controller.onPlayAnimation = { window, contentState in
+            self.playedWindow = window
+            self.events.append("play")
+            while contentState() != .timedOut && (!self.animationComplete || contentState() == .loading) {
+                do { try await Task.sleep(nanoseconds: 5_000_000) } catch { return }
+            }
+            self.stateWhenPlaybackEnded = contentState()
+        }
         controller.onFinish = { self.events.append($0 ? "restore" : "cancel") }
         controller.onError = { _ in self.events.append("error") }
         controller.onWillLaunch = { ["authorized-loopback"] }
@@ -49,19 +58,24 @@ private func check(_ value: @autoclosure () -> Bool, _ message: String) throws {
     }
 
     @MainActor static func lifecycle() async throws {
-        let cold = LaunchFixture(), coordinator = cold.controller(minimumDisplay: 0.07)
+        let cold = LaunchFixture(), coordinator = cold.controller()
+        cold.animationComplete = false
         coordinator.start(enabled: true, animated: true)
         coordinator.start(enabled: true, animated: true)
-        try check(coordinator.isStarting && cold.events == ["present"], "splash precedes launch and repeated starts coalesce")
-        try await waitUntil("launch called once") { cold.opens == 1 }
+        try check(coordinator.isStarting && cold.events == ["start"], "repeated starts coalesce without presenting a splash")
+        try await waitUntil("launch is requested before any animation") { cold.opens == 1 }
         try check(cold.arguments == ["authorized-loopback"], "only authorized arguments reach launcher")
         try await Task.sleep(nanoseconds: 15_000_000)
-        try check(coordinator.isStarting, "a running process alone is not a ready window")
+        try check(coordinator.isStarting && cold.playedWindow == nil, "a running process alone cannot play animation")
+        cold.frame = CGRect(x: -1100, y: 420, width: 1050, height: 750)
         cold.ready = true
-        try await Task.sleep(nanoseconds: 10_000_000)
-        try check(coordinator.isStarting, "short starts preserve the minimum animation interval")
-        try await waitUntil("ready window restores widget") { !coordinator.isStarting }
-        try check(cold.events == ["present", "open", "window", "restore"], "ready window is aligned before restore, exactly once")
+        try await waitUntil("animation starts when the window appears") { cold.playedWindow != nil }
+        try check(cold.playedWindow?.id == 42 && cold.playedWindow?.frame == cold.frame,
+                  "animation gets the actual current window and its geometry on the left display")
+        try check(coordinator.isStarting && cold.events == ["start", "open", "play"], "component stays hidden until playback finishes")
+        cold.animationComplete = true
+        try await waitUntil("finished animation restores widget") { !coordinator.isStarting }
+        try check(cold.events == ["start", "open", "play", "restore"], "animation plays and restores the component exactly once")
         coordinator.start(enabled: true, animated: true)
         try check(cold.opens == 1 && cold.events.count == 4, "already running Codex neither replays animation nor relaunches")
         cold.running = false
@@ -76,7 +90,7 @@ private func check(_ value: @autoclosure () -> Bool, _ message: String) throws {
         plain.ready = true
         plainController.start(enabled: true, animated: false)
         try await waitUntil("disabled animation still opens Codex") { !plainController.isStarting }
-        try check(plain.opens == 1 && plain.events.last == "restore", "launch and animation are separate preferences")
+        try check(plain.opens == 1 && plain.events == ["start", "open", "restore"], "launch and animation are separate preferences")
 
         let missing = LaunchFixture(); missing.installed = false
         let missingController = missing.controller()
@@ -92,7 +106,8 @@ private func check(_ value: @autoclosure () -> Bool, _ message: String) throws {
         let slow = LaunchFixture(), slowController = slow.controller(timeout: 0.05)
         slowController.start(enabled: true, animated: true)
         try await waitUntil("window timeout is bounded") { !slowController.isStarting }
-        try check(slow.events.suffix(2) == ["cancel", "error"] && slow.opens == 1, "timeout neither retries nor quits Codex")
+        try check(slow.events == ["start", "open", "cancel", "error"] && slow.opens == 1,
+                  "timeout skips the animation and neither retries nor quits Codex")
         slow.ready = true
         try await Task.sleep(nanoseconds: 20_000_000)
         try check(slow.events.filter { $0 == "cancel" }.count == 1, "late readiness cannot finish a completed launch again")
@@ -109,7 +124,7 @@ private func check(_ value: @autoclosure () -> Bool, _ message: String) throws {
         sleepingController.start(enabled: true, animated: true)
         sleepingController.cancel()
         try await Task.sleep(nanoseconds: 30_000_000)
-        try check(sleeping.opens == 0 && sleeping.events == ["present", "cancel"], "sleep or quit cancels a pending launch without errors")
+        try check(sleeping.opens == 0 && sleeping.events == ["start", "cancel"], "sleep or quit cancels a pending launch without errors")
 
         let consent = LaunchFixture(), consentController = consent.controller()
         consentController.onWillLaunch = { consentController.cancel(); return [] }
@@ -117,33 +132,44 @@ private func check(_ value: @autoclosure () -> Bool, _ message: String) throws {
         try await Task.sleep(nanoseconds: 20_000_000)
         try check(consent.opens == 0 && consent.events == ["cancel"], "sleep during first-use consent cannot resume an abandoned launch")
 
-        let html = LaunchFixture(), htmlController = html.controller()
-        var rendered = false
-        htmlController.presentationReady = { rendered }
-        htmlController.start(enabled: true, animated: true)
-        try await Task.sleep(nanoseconds: 30_000_000)
-        try check(html.opens == 0 && htmlController.isStarting, "HTML gets its first rendered frame before Codex is requested")
-        rendered = true
-        try await waitUntil("rendered HTML releases launch gate") { html.opens == 1 }
-        html.ready = true
-        try await waitUntil("ready window can end a still-playing animation") { !htmlController.isStarting }
-        try check(html.events.last == "restore", "client readiness controls dismissal independently of animation length")
-
-        let stalledHTML = LaunchFixture(), stalledController = stalledHTML.controller(timeout: 0.05)
-        stalledController.presentationReady = { false }
-        stalledController.start(enabled: true, animated: true)
-        try await waitUntil("unready HTML cannot strand coordinator") { !stalledController.isStarting }
-        try check(stalledHTML.opens == 0 && stalledHTML.events.last == "error", "readiness timeout cancels a launch that was never requested")
+        let playing = LaunchFixture(), playingController = playing.controller(timeout: 0.15)
+        playing.ready = true; playing.animationComplete = false
+        playingController.start(enabled: true, animated: true)
+        try await waitUntil("playback begins on the ready client") { playing.playedWindow != nil }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        try check(playingController.isStarting, "client readiness timeout does not truncate playback")
+        playingController.cancel()
+        try await Task.sleep(nanoseconds: 20_000_000)
+        try check(playing.events == ["start", "open", "play", "cancel"], "cancelling playback prevents late success restoration")
 
         let shell = LaunchFixture(), shellController = shell.controller()
         shell.ready = true; shell.interactive = false
+        shellController.interfaceReady = {
+            try? await Task.sleep(nanoseconds: 30_000_000)
+            return shell.interactive
+        }
         shellController.start(enabled: true, animated: true)
-        try await waitUntil("shell process opens") { shell.running }
-        try await Task.sleep(nanoseconds: 30_000_000)
-        try check(shellController.isStarting, "a visible window shell does not dismiss animation while interface is loading")
+        try await waitUntil("window shell triggers playback while the interface probe is still pending") { shell.playedWindow != nil }
+        try check(shellController.isStarting && shell.stateWhenPlaybackEnded == nil,
+                  "a finished animation holds while the window content is loading")
         shell.interactive = true
-        try await waitUntil("interactive client dismisses animation") { !shellController.isStarting }
-        try check(shell.events.last == "restore", "widget restoration waits for usable main interface")
+        try await waitUntil("interface readiness restores the component after playback") { !shellController.isStarting }
+        try check(shell.stateWhenPlaybackEnded == .ready && shell.events.suffix(2) == ["play", "restore"],
+                  "widget restoration waits for usable main interface and playback")
+
+        let blank = LaunchFixture(), blankController = blank.controller(timeout: 0.1)
+        blank.ready = true; blank.interactive = false; blank.animationComplete = false
+        blankController.start(enabled: true, animated: true)
+        try await waitUntil("a persistent blank shell releases the overlay on timeout") { !blankController.isStarting }
+        try check(blank.stateWhenPlaybackEnded == .timedOut && blank.events == ["start", "open", "play", "cancel", "error"],
+                  "timeout signals playback to close before reporting the readiness failure")
+
+        let moving = LaunchFixture(), movingController = moving.controller(timeout: 0.08)
+        moving.ready = true
+        movingController.interfaceReady = { moving.ready = false; return true }
+        movingController.start(enabled: true, animated: false)
+        try await waitUntil("vanished window ends readiness wait") { !movingController.isStarting }
+        try check(moving.events.last == "error", "geometry is rechecked after the asynchronous interface readiness check")
 
         let manual = LaunchFixture(), manualController = manual.controller()
         manual.ready = true
@@ -337,7 +363,7 @@ private func check(_ value: @autoclosure () -> Bool, _ message: String) throws {
                       "\(ext) keeps its last item and timestamp instead of looping or advancing")
             player.pause(); player.replaceCurrentItem(with: nil)
             let preview = StartupAnimationController()
-            preview.show(url: video, preview: true)
+            preview.showPreview(url: video)
             if let screen = NSScreen.main, let window = NSApp.windows.first(where: { $0.title == "Pet’s Pet 开场动画" && $0.isVisible }) {
                 window.setFrameOrigin(NSPoint(x: screen.visibleFrame.maxX - 1, y: screen.visibleFrame.minY))
             }
@@ -345,6 +371,15 @@ private func check(_ value: @autoclosure () -> Bool, _ message: String) throws {
             try await waitUntil("\(ext) preview ends at its real EOF") { !preview.isPreviewing }
             try check(preview.player == nil, "\(ext) preview releases playback after natural completion")
             preview.dismissImmediately()
+            let visible = NSScreen.main?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1024, height: 768)
+            let frame = CGRect(x: visible.maxX - 12, y: visible.minY + 30, width: 720, height: 520)
+            let playback = Task { await preview.play(url: video) { frame } }
+            defer { playback.cancel() }
+            try await waitUntil("\(ext) startup creates a player") { preview.player != nil }
+            try await waitUntil("\(ext) startup closes after real EOF and the closing fade") {
+                !NSApp.windows.contains { $0.title == "Pet’s Pet 开场动画" && $0.isVisible }
+            }
+            await playback.value
         }
         let bundledHTML = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Sources/PetsPet/DefaultStartup.html")

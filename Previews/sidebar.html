@@ -24,7 +24,8 @@
 let install; let heartbeat; let checking=false;
 const ids=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222','33333333-3333-4333-8333-333333333333','44444444-4444-4444-8444-444444444444'];
 const $=selector=>document.querySelector(selector);
-window.electronBridge={async getInitialSidebarBootstrap(){return {globalStateEntries:[{key:'local-projects',value:{'sample-pets':{rootPaths:['/评审样本/PetsPet']},'sample-trip':{rootPaths:['/评审样本/旅行']},'sample-missing':{rootPaths:[]}}}]}}};
+const localProjects={'sample-pets':{rootPaths:['/评审样本/PetsPet']},'sample-trip':{rootPaths:['/评审样本/旅行']},'sample-missing':{rootPaths:[]}};
+window.electronBridge={async getInitialSidebarBootstrap(){return {globalStateEntries:[{key:'local-projects',value:localProjects}]}}};
 function snapshot(state='ready'){
  const checkedAt=Date.now()-(state==='stale'?31000:0);
  return {tokens:{ok:state!=='error',checkedAt,totals:state==='missing'?{}:Object.fromEntries(ids.map((id,i)=>[id,[2015400,420000,0,201540000][i]])),details:Object.fromEntries(ids.map((id,i)=>[id,[{input:1800000,cached:1200000,output:215400,total:2015400},{input:400000,cached:300000,output:20000,total:420000},{input:0,cached:0,output:0,total:0},{input:180000000,cached:120000000,output:21540000,total:201540000}][i]]))},projects:{ok:state!=='error',checkedAt,sizes:state==='missing'?{'sample-pets':{state:'unavailable'},'sample-trip':{state:'unavailable'}}:{'sample-pets':{state:'ready',bytes:64200000},'sample-trip':{state:'ready',bytes:8200000},'sample-missing':{state:'error',message:'无法读取此项目的本地目录'}}}};
@@ -85,6 +86,39 @@ async function runChecks(){
   first.setAttribute('data-app-action-sidebar-thread-id','local:55555555-5555-4555-8555-555555555555');await waitFor(()=>badge.dataset.state==='unknown');
   check(badge.dataset.state==='unknown','复用对话行时不会串用量');
   first.setAttribute('data-app-action-sidebar-thread-id',originalId);await waitFor(()=>badge.dataset.state==='ready');
+  const api=window.__petsPetSidebar, sidebar=$('.sidebar');
+  const newId='55555555-5555-4555-8555-555555555555', backingId='g-p-1234567890abcdef1234567890abcdef';
+  const newRows=document.createElement('div');
+  newRows.innerHTML=`
+    <div data-app-action-sidebar-thread-row data-app-action-sidebar-thread-kind="local" data-app-action-sidebar-thread-host-id="local" data-app-action-sidebar-thread-id="local:pending"><span>新工作聊天</span></div>
+    <div data-app-action-sidebar-project-row data-app-action-sidebar-project-id="${backingId}"><span><span data-marquee-text>新项目</span></span></div>
+    <div data-app-action-sidebar-project-row data-app-action-sidebar-project-id="chatgpt:${backingId}" data-sidebar-project-kind="remote"><span><span data-marquee-text>远程项目</span></span></div>
+    <div data-app-action-sidebar-project-row data-app-action-sidebar-project-id="g-p-unpaired"><span><span data-marquee-text>纯云端项目</span></span></div>`;
+  sidebar.append(newRows);
+  try {
+   const [thread,project,remote,cloud]=newRows.children;
+   const initial=await api.requested();
+   check(!initial.ids.includes(newId)&&!initial.projects.some(item=>item.id===backingId),'临时会话和未绑定目录可以等待数据');
+   localProjects['sample-new']={rootPaths:['/评审样本/新项目'],chatGptBacking:{projectId:backingId}};
+   project.setAttribute('data-app-action-sidebar-project-id',`chatgpt:${backingId}`);
+   remote.setAttribute('data-app-action-sidebar-project-id',backingId);
+   thread.setAttribute('data-app-action-sidebar-thread-id',`local:local:${newId}`);
+   thread.firstElementChild.setAttribute('data-thread-title','');
+   const live=await api.requested();
+   check(live.ids.includes(newId)&&live.ids.includes(ids[0]),'运行中识别新会话的本机标识并兼容旧标识');
+   check(live.projects.find(item=>item.id===`chatgpt:${backingId}`)?.roots[0]==='/评审样本/新项目', '新项目通过明确的关联 ID 匹配本机目录');
+   check(!live.projects.some(item=>[backingId,'g-p-unpaired'].includes(item.id)),'远程和未关联的云端项目不参与本机大小统计');
+   project.setAttribute('data-app-action-sidebar-project-id',backingId);
+   remote.remove();
+   const refreshed=await api.requested();
+   check(refreshed.projects.find(item=>item.id===backingId)?.roots[0]==='/评审样本/新项目','不带前缀的关联项目 ID 也能匹配');
+   const sample=snapshot();
+   sample.tokens.totals[newId]=54000;
+   sample.projects.sizes[backingId]={state:'ready',bytes:1420000};
+   api.update(sample);
+   check(thread.querySelector('[data-petspet-thread-tokens]')?.dataset.state==='ready'&&api===window.__petsPetSidebar,'本机用量记录到达后原页面显示色块');
+   check(project.querySelector('[data-petspet-project-size]')?.textContent==='1.42 MB'&&cloud.querySelector('[data-petspet-project-size]')?.textContent==='-','关联项目显示大小，纯云端项目仍显示 -');
+  } finally {newRows.remove();delete localProjects['sample-new'];}
   await install({tokens:false,projects:true});
   check(!document.querySelector('[data-petspet-thread-tokens]')&&!!document.querySelector('[data-petspet-project-size]'),'仅关闭色块');
   await install({tokens:true,projects:false});
